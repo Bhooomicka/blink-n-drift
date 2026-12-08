@@ -9,3 +9,10 @@ venv/
 
 # Windows
 Thumbs.db
+
+# macOS
+.DS_Store
+
+# Per-player files
+highscore.txt
+blink_calibration.json

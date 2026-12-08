@@ -1,50 +1,79 @@
-import cv2, mediapipe as mp, time, math
+"""Per-user blink calibration.
 
-# Same indices as before
-LEFT_EYE_IDS  = [33, 246, 161, 160, 159, 158]
-RIGHT_EYE_IDS = [362, 398, 382, 381, 380, 373]
+Samples your eye-aspect ratio (EAR) with eyes open and closed, picks thresholds
+between the two, and saves them to blink_calibration.json. The game and the
+accuracy test load that file automatically.
+"""
+import os
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+import statistics
+import time
 
-def compute_ear(lm, ids):
-    p1, p2, p3, p4, p5, p6 = [lm[i] for i in ids]
-    v1 = math.hypot(p2.x-p6.x, p2.y-p6.y)
-    v2 = math.hypot(p3.x-p5.x, p3.y-p5.y)
-    h  = math.hypot(p1.x-p4.x, p1.y-p4.y)
-    return (v1+v2)/(2*h)
+import cv2
+import mediapipe as mp
 
-def sample_ear(duration=5):
-    cap = cv2.VideoCapture(0)
-    mp_face = mp.solutions.face_mesh.FaceMesh(refine_landmarks=True)
-    start = time.time()
+from blink_detection import average_ear, save_calibration, CALIBRATION_FILE
+
+# Gap between the blink threshold and the release threshold, as a share of the
+# distance between your open and closed EAR (this is the hysteresis band).
+HYSTERESIS_SHARE = 0.10
+MIN_SAMPLES = 20
+
+
+def sample_ear(cap, face_mesh, duration):
+    """Returns one averaged EAR value per frame in which a face was found."""
     ears = []
-    print(f"Sampling EAR for {duration} seconds. Keep your eyes OPEN.")
+    start = time.time()
     while time.time() - start < duration:
         ret, frame = cap.read()
-        if not ret: continue
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        res = mp_face.process(rgb)
+        if not ret:
+            continue
+        res = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         if res.multi_face_landmarks:
-            lm = res.multi_face_landmarks[0].landmark
-            ears.append(compute_ear(lm, LEFT_EYE_IDS))
-            ears.append(compute_ear(lm, RIGHT_EYE_IDS))
-        cv2.waitKey(1)
-    cap.release()
+            ears.append(average_ear(res.multi_face_landmarks[0].landmark))
     return ears
 
+
+def main():
+    cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        print("ERROR: Could not open camera.")
+        return
+    face_mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=True)
+    try:
+        input("Look at the camera with your eyes OPEN, then press Enter...")
+        open_ears = sample_ear(cap, face_mesh, 5)
+        input("Now close your eyes firmly and press Enter (keep them closed for 3 seconds)...")
+        closed_ears = sample_ear(cap, face_mesh, 3)
+    finally:
+        cap.release()
+        face_mesh.close()
+
+    if len(open_ears) < MIN_SAMPLES or len(closed_ears) < MIN_SAMPLES:
+        print("Not enough frames with your face in view. Check the lighting and try again.")
+        return
+
+    open_mean = statistics.mean(open_ears)
+    closed_mean = statistics.mean(closed_ears)
+    print(f"Open EAR:   mean {open_mean:.3f} (min {min(open_ears):.3f}, max {max(open_ears):.3f})")
+    print(f"Closed EAR: mean {closed_mean:.3f} (min {min(closed_ears):.3f}, max {max(closed_ears):.3f})")
+
+    gap = abs(closed_mean - open_mean)
+    if gap < 0.01:
+        print("Open and closed EAR are almost the same, so blinks can't be told apart. Try again.")
+        return
+
+    # With this game's eye landmarks, EAR usually goes UP when the eyes close.
+    rises_when_closed = closed_mean > open_mean
+    thresh = (open_mean + closed_mean) / 2
+    band = max(gap * HYSTERESIS_SHARE, 0.005)
+    # The release threshold sits on the "open" side of the blink threshold.
+    release = thresh - band if rises_when_closed else thresh + band
+
+    save_calibration(thresh, release, rises_when_closed)
+    print(f"\nEAR goes {'UP' if rises_when_closed else 'DOWN'} when your eyes close.")
+    print(f"Saved thresh={thresh:.3f}, release={release:.3f} to {os.path.basename(CALIBRATION_FILE)}")
+
+
 if __name__ == "__main__":
-    import statistics
-    open_ears = sample_ear(5)
-    print("Open EAR: min {:.3f}, max {:.3f}, mean {:.3f}".format(
-        min(open_ears), max(open_ears), statistics.mean(open_ears)
-    ))
-
-    input("Now close your eyes firmly and press Enter...")
-    closed_ears = sample_ear(3)
-    print("Closed EAR: min {:.3f}, max {:.3f}, mean {:.3f}".format(
-        min(closed_ears), max(closed_ears), statistics.mean(closed_ears)
-    ))
-
-    # Suggest thresholds
-    thresh = (statistics.mean(open_ears) + statistics.mean(closed_ears)) / 2
-    release = thresh + 0.05
-    print(f"\nSuggested EAR_THRESH ≈ {thresh:.3f}")
-    print(f"Suggested EAR_RELEASE ≈ {release:.3f}")
+    main()

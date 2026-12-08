@@ -298,7 +298,7 @@ class Game:
         self.boundaries = [0]*(lane_count+1)
         self.game_over = False
 
-        self.debug_mode = True # SET TO TRUE TO SEE HITBOXES
+        self.debug_mode = False # Press 'd' in the game to show/hide hitboxes
 
         self.pattern_active = False
         self.pattern_name = None
