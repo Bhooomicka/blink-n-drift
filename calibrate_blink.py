@@ -12,7 +12,8 @@ import time
 import cv2
 import mediapipe as mp
 
-from blink_detection import average_ear, save_calibration, CALIBRATION_FILE
+from blink_detection import (average_ear, save_calibration, to_mediapipe_rgb,
+                             CALIBRATION_FILE, FACE_MESH_REFINE)
 
 # Gap between the blink threshold and the release threshold, as a share of the
 # distance between your open and closed EAR (this is the hysteresis band).
@@ -28,7 +29,7 @@ def sample_ear(cap, face_mesh, duration):
         ret, frame = cap.read()
         if not ret:
             continue
-        res = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        res = face_mesh.process(to_mediapipe_rgb(frame))  # same preprocessing as the game
         if res.multi_face_landmarks:
             ears.append(average_ear(res.multi_face_landmarks[0].landmark))
     return ears
@@ -39,7 +40,7 @@ def main():
     if not cap.isOpened():
         print("ERROR: Could not open camera.")
         return
-    face_mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=True)
+    face_mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=FACE_MESH_REFINE)
     try:
         input("Look at the camera with your eyes OPEN, then press Enter...")
         open_ears = sample_ear(cap, face_mesh, 5)

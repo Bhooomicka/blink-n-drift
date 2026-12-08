@@ -88,6 +88,22 @@ The test shows **BLINK NOW** at random moments and counts:
 
 Results are printed and saved as JSON in `results/`.
 
+## ⚡ Performance
+
+The two MediaPipe models (face + hands) are most of the work per frame; drawing the game takes about 1 ms.
+Settings that reduce it:
+
+| Setting | Where | Default | Effect |
+|---|---|---|---|
+| `PROCESS_WIDTH` | `blink_detection.py` | `640` | MediaPipe gets a downscaled, read-only copy of each frame; the game still draws at full size. `None` = full size |
+| `HANDS_EVERY_N_FRAMES` | `main.py` | `2` | Hand tracking runs every 2nd frame (~15 updates/s); blink detection still runs every frame. `1` = every frame |
+| `FACE_MESH_REFINE` | `blink_detection.py` | `True` | Face Mesh's extra refinement model. Turning it off is faster but may reduce eyelid precision, so check with the accuracy test |
+
+The webcam limits the game to about 30 FPS, so compare **processing ms per frame** (printed when you quit),
+not just FPS. To measure before/after: set `PROCESS_WIDTH = None` and `HANDS_EVERY_N_FRAMES = 1` (the old
+behaviour), play for a minute, note the summary; then restore the defaults and repeat. Re-run the accuracy test
+after changing any setting.
+
 ## 📁 Files
 
 | File | What it does |

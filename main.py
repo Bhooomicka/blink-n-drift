@@ -8,11 +8,12 @@ import time
 import math
 import statistics
 from game_logic1 import Game
-from blink_detection import BlinkDetector, average_ear
+from blink_detection import BlinkDetector, average_ear, to_mediapipe_rgb, FACE_MESH_REFINE
 # ── Config ────────────────────────────────────────────────────────
 # Blink thresholds come from blink_calibration.json (run calibrate_blink.py),
 # or the defaults in blink_detection.py if you haven't calibrated.
 PRINT_EAR     = False       # True prints the live EAR value (useful when tuning)
+HANDS_EVERY_N_FRAMES = 2    # run hand tracking every Nth frame (2 = ~15 updates/s at 30 FPS)
 LANE_COUNT    = 3
 SWITCH_DELAY  = 0.2
 PINCH_THRESH  = 0.05
@@ -33,7 +34,7 @@ def init_mediapipe():
     )
     fmesh = mp.solutions.face_mesh.FaceMesh(
         max_num_faces=1,
-        refine_landmarks=True,
+        refine_landmarks=FACE_MESH_REFINE,
         min_detection_confidence=0.5,
         min_tracking_confidence=0.5
     )
@@ -239,6 +240,7 @@ def run_game_loop(cap, fw, fh, hands, fmesh):
     detector, source = BlinkDetector.from_calibration()
     print(f"Blink thresholds from {source}: thresh={detector.thresh:.3f}, release={detector.release:.3f}")
     pinch_st = "OPEN"
+    frame_no = 0
     game = Game(LANE_COUNT)
     while True:
         ret, frame = cap.read()
@@ -247,13 +249,17 @@ def run_game_loop(cap, fw, fh, hands, fmesh):
             break
         FPS.start_work()
         frame = cv2.flip(frame, 1)
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        # Blink detection
+        rgb = to_mediapipe_rgb(frame)  # small read-only copy for MediaPipe; the game draws on `frame`
+        frame_no += 1
+        # Blink detection (every frame: a blink only lasts a few frames)
         blink_event_flag = process_blinks(rgb, fmesh, detector)
-        # Pinch detection and lane switching
-        pinch_st, pinch_event_flag, new_lane, last_sw = detect_pinch_and_lane(
-            rgb, hands, pinch_st, lane, last_sw)
-        lane = new_lane # Update lane based on detection
+        # Pinch detection and lane switching (hands move slower, so not every frame)
+        if frame_no % HANDS_EVERY_N_FRAMES == 0:
+            pinch_st, pinch_event_flag, new_lane, last_sw = detect_pinch_and_lane(
+                rgb, hands, pinch_st, lane, last_sw)
+            lane = new_lane # Update lane based on detection
+        else:
+            pinch_event_flag = False
         # --- Game State Machine ---
         if current_game_state == "intro":
             current_game_state = handle_intro_state(frame, game, pinch_event_flag, fw, fh)

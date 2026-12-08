@@ -25,6 +25,28 @@ BLINK_FRAMES = 3
 
 CALIBRATION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blink_calibration.json")
 
+# ── Performance settings, shared by the game, calibration and accuracy test ──
+# MediaPipe gets a copy of each frame scaled down to this width. Its models work
+# on small inputs internally and its landmarks are fractions of the frame, so
+# the game logic doesn't change; only resizing/conversion work gets cheaper.
+# Set to None to process full-size frames.
+PROCESS_WIDTH = 640
+# Face Mesh's extra refinement model (eyes, lips, irises). It can make the eyelid
+# points more precise, so check blink accuracy before turning it off.
+FACE_MESH_REFINE = True
+
+
+def to_mediapipe_rgb(frame):
+    """Downscaled, read-only RGB copy of a BGR camera frame, ready for MediaPipe."""
+    import cv2
+    h, w = frame.shape[:2]
+    if PROCESS_WIDTH and w > PROCESS_WIDTH:
+        frame = cv2.resize(frame, (PROCESS_WIDTH, round(h * PROCESS_WIDTH / w)),
+                           interpolation=cv2.INTER_AREA)
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    rgb.flags.writeable = False  # lets MediaPipe use the frame without copying it
+    return rgb
+
 
 def compute_ear(lm, idxs):
     """Eye-aspect ratio: (two vertical distances) / (2 x horizontal distance)."""

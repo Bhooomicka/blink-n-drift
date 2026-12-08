@@ -23,7 +23,7 @@ from datetime import datetime
 import cv2
 import mediapipe as mp
 
-from blink_detection import BlinkDetector, average_ear
+from blink_detection import BlinkDetector, average_ear, to_mediapipe_rgb, FACE_MESH_REFINE, PROCESS_WIDTH
 
 CUE_SECONDS = 1.5      # how long "BLINK NOW" is shown
 GRACE_SECONDS = 0.5    # extra time after the cue that still counts (reaction time)
@@ -47,7 +47,7 @@ def run_test(trials, use_calibration):
     if not cap.isOpened():
         print("ERROR: Could not open camera.")
         return None
-    face_mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=True,
+    face_mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=FACE_MESH_REFINE,
                                                 min_detection_confidence=0.5, min_tracking_confidence=0.5)
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
 
@@ -70,7 +70,7 @@ def run_test(trials, use_calibration):
             now = time.time()
 
             blink = False
-            res = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            res = face_mesh.process(to_mediapipe_rgb(frame))  # same preprocessing as the game
             if res.multi_face_landmarks:
                 blink = detector.update(average_ear(res.multi_face_landmarks[0].landmark))
             elif phase != "ready":
@@ -125,6 +125,8 @@ def run_test(trials, use_calibration):
     results = {
         "date": datetime.now().isoformat(timespec="seconds"),
         "thresholds": source,
+        "process_width": PROCESS_WIDTH,
+        "face_mesh_refine": FACE_MESH_REFINE,
         "ear_thresh": detector.thresh,
         "ear_release": detector.release,
         "trials": trial,
